@@ -19,7 +19,7 @@
  *   - Feature / medium change → minor (Y):   1.0.10 → 1.1.0
  *   - Breaking change         → major (XX):  1.9.0 → 2.0.0
  * ───────────────────────────────────────────────────────────────────────── */
-#define RUNPWSH_PLUGIN_VERSION "4.1.0"
+#define RUNPWSH_PLUGIN_VERSION "4.1.1"
 
 #import <Cocoa/Cocoa.h>
 #include <string.h>
@@ -249,8 +249,21 @@ static NSMenuItem *FindMenuItemWithTag(NSMenu *menu, NSInteger tag) {
     }
 }
 
+// A quit can be CANCELLED (NPPN_CANCELSHUTDOWN, host 1.1.5+), so
+// BEFORESHUTDOWN only raises the reversible visibility-save guard; the
+// destructive teardown waits for NPPN_SHUTDOWN, which is final on every
+// host. On hosts that never emit CANCELSHUTDOWN the sequence is unchanged
+// (BEFORESHUTDOWN then SHUTDOWN back to back at a real quit).
 - (void)handleBeforeShutdown {
     _shuttingDown = YES;   // the host may hide the panel while quitting; keep the saved state
+}
+
+- (void)handleCancelShutdown {
+    _shuttingDown = NO;    // quit cancelled: panel visibility persistence resumes
+}
+
+- (void)handleShutdown {
+    _shuttingDown = YES;
     [_panelView terminateSession];
     if (_panelHandle) {
         nppData._sendMessage(nppData._nppHandle, NPPM_DMM_UNREGISTERPANEL, _panelHandle, 0);
@@ -512,6 +525,12 @@ NPP_EXPORT void beNotified(struct SCNotification *notifyCode) {
             break;
         case NPPN_BEFORESHUTDOWN:
             [[RunPwshPluginController shared] handleBeforeShutdown];
+            break;
+        case NPPN_CANCELSHUTDOWN:
+            [[RunPwshPluginController shared] handleCancelShutdown];
+            break;
+        case NPPN_SHUTDOWN:
+            [[RunPwshPluginController shared] handleShutdown];
             break;
         default:
             break;
